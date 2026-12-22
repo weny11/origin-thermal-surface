@@ -1,0 +1,37 @@
+# Local measurements, Origin projects, plots and visual reports
+/output/
+/proof/
+/visual-checks/
+*.opj
+*.opju
+*.ogwu
+*.oggu
+*.ogmu
+*.csv
+*.xlsx
+*.xls
+*.pal
+*.pdf
+*.svg
+*.png
+*.jpeg
+*.jpg
+*.tif
+*.tiff
+*.bmp
+*.emf
+*.zip
+Proof.json
+Check.json
+Input.json
+comparison.json
+review.html
+
+# Local tools and settings
+*.log
+.env
+.venv/
+__pycache__/
+*.pyc
+Thumbs.db
+.DS_Store

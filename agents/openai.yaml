@@ -1,0 +1,4 @@
+interface:
+  display_name: "Origin 科研图复刻"
+  short_description: "制作与修改可编辑科研图，复查数据联动、图例位置和导出效果"
+  default_prompt: "请用 $origin-thermal-surface 在 Origin 中复刻这张图，保留可编辑的数据、曲线和图例，并从重开的工程核对导出效果。"

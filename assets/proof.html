@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Origin 图稿校对</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fa;color:#1a3146;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+main{margin:auto;max-width:1550px;padding:16px 3vw}
+header,nav,footer,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:21px;margin:0}small{font-size:13px;color:#536778}
+nav{margin:12px 0}.controls{gap:4px;background:#e4eaf2;border-radius:8px;padding:3px}
+button{border:0;border-radius:6px;padding:6px 12px;color:#274056;background:transparent;font:inherit;cursor:pointer}
+button:hover{background:#d8e2ed}button[aria-pressed=true]{color:white;background:#184f72}
+button:focus-visible,#view:focus-visible{outline:3px solid #eb9216}#summary{margin-left:auto;font-variant-numeric:tabular-nums}
+#view{height:clamp(300px,calc(100vh - 207px),1000px);overflow:auto;display:flex;background:#e5ebf1;border:1px solid #cdd7e0;border-radius:8px}
+#canvas{flex:none;position:relative;margin:auto;background:white;box-shadow:0 2px 10px #2643601a}
+img{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none}
+#edge{position:absolute;inset-block:0;width:2px;background:#166a8a;box-shadow:0 0 0 1px white}
+#edge:before{content:'↔';position:absolute;top:50%;transform:translate(-50%,-50%);background:#145674;color:white;border-radius:50%;font-size:18px;line-height:30px;text-align:center;width:30px;border:2px solid white}
+#bar{display:flex;align-items:center;gap:14px;margin:9px auto;max-width:780px}#slider{flex:1;accent-color:#185b81;min-width:80px}
+#key{text-align:center;margin:10px 0}i{display:inline-block;width:11px;height:11px;margin:0 5px 0 14px;border-radius:50%}
+footer{justify-content:space-between}footer button{background:white;padding:3px 9px;margin-left:5px;border:1px solid #cad7df}
+[hidden]{display:none!important}
+</style>
+<main>
+<header><h1>Origin 图稿校对</h1><small id="meta"></small></header>
+<nav>
+<div class="controls" id="modes"><button>滑动比对</button><button>差异图</button><button>参考图</button><button>待校图</button></div>
+<span id="summary" aria-live="polite"></span>
+</nav>
+<div id="view" tabindex="0"><div id="canvas"><img id="base" alt="参考图"><img id="front" alt="校对图层"><div id="edge"></div></div></div>
+<div id="bar"><span>参考图</span><input type="range" min="0" max="100" value="50" id="slider" aria-label="比对分界线"><span>待校图</span></div>
+<div id="key"><i style="background:#cb2665"></i>参考图较深<i style="background:#008984"></i>待校图较深<i style="background:#ec9215"></i>颜色变化<span id="mask"></span></div>
+<footer><div id="regions"></div><div><button id="fit">整页</button><button id="full">原大</button><button id="closer">放大</button></div></footer>
+</main>
+<script>
+const data=/*REPORT*/null;
+const el=id=>document.getElementById(id),view=el('view'),canvas=el('canvas'),front=el('front'),slider=el('slider');
+let mode=0, scale=1, fitted=true;
+el('meta').textContent=data.w+' × '+data.h+' px　·　差异阈值 '+data.threshold;
+el('base').src=data.ref;
+
+function move(){
+  const value=slider.value+'%';
+  el('edge').style.left=value;
+  front.style.clipPath=mode===0?'inset(0 0 0 '+value+')':'none';
+}
+function show(){
+  const layer=data.layer,split=mode===0;
+  for (const [name,active] of [['modes',mode]])
+    Array.from(el(name).children).forEach((btn,i)=>btn.setAttribute('aria-pressed',i===active));
+  front.src=mode===1?layer.diff:layer.image; front.hidden=mode===2;
+  el('bar').hidden=el('edge').hidden=!split; el('key').hidden=mode!==1;
+  el('mask').textContent=layer.masked?'　灰色块已排除':'';
+  canvas.style.cursor=split?'ew-resize':'default';
+  el('summary').textContent=
+    layer.count.toLocaleString('zh-CN')+' 个差异像素';
+  const regions=el('regions'); regions.textContent=layer.focus.length?'放大差异区域':'未发现超过阈值的差异';
+  layer.focus.forEach(([x,y,w,h],i)=>{
+    const btn=document.createElement('button');btn.textContent=i+1;
+    btn.onclick=()=>zoom(Math.min(5,view.clientWidth/(w*2.5),view.clientHeight/(h*2.5)),x+w/2,y+h/2);
+    regions.append(btn);
+  });
+  move();
+}
+function zoom(s,x=data.w/2,y=data.h/2,fit=false){
+  fitted=fit;scale=s;canvas.style.width=data.w*s+'px';canvas.style.height=data.h*s+'px';
+  view.scrollLeft=x*s-view.clientWidth/2;view.scrollTop=y*s-view.clientHeight/2;
+  if(!fit){slider.value=Math.round(100*x/data.w);move()}
+}
+function fit(){zoom(Math.min(view.clientWidth/data.w,view.clientHeight/data.h),data.w/2,data.h/2,true)}
+function drag(e){
+  if(mode!==0||!canvas.hasPointerCapture(e.pointerId))return;
+  const box=canvas.getBoundingClientRect();slider.value=100*(e.clientX-box.left)/box.width;move();
+}
+canvas.onpointerdown=e=>{if(mode===0){canvas.setPointerCapture(e.pointerId);drag(e)}};
+canvas.onpointermove=drag;slider.oninput=move;
+Array.from(el('modes').children).forEach((btn,i)=>btn.onclick=()=>{mode=i;show();if(fitted)fit()});
+
+el('fit').onclick=fit;el('full').onclick=()=>zoom(1);
+el('closer').onclick=()=>zoom(Math.min(6,scale*1.5),(view.scrollLeft+Math.min(view.clientWidth,data.w*scale)/2)/scale,
+  (view.scrollTop+Math.min(view.clientHeight,data.h*scale)/2)/scale);
+window.onresize=()=>{if(fitted)fit()};show();fit();
+</script>
+</html>
