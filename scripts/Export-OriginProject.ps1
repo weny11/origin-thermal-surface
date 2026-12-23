@@ -7,10 +7,16 @@ param(
     [string[]]$Graph,
     [ValidateSet('png','pdf')][string[]]$Format=@('png','pdf'),
     [scriptblock]$Edit,
+    [ValidateRange(0,12)][int]$AdditionalWindows=0,
     [scriptblock]$Verify,
-    [switch]$ListOnly
+    [switch]$ListOnly,
+    [switch]$DisableExportGuards
 )
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/OriginGraph.ps1"
+. "$PSScriptRoot/OriginSession.ps1"
+. "$PSScriptRoot/VerifyGraph.ps1"
+. "$PSScriptRoot/LegendProof.ps1"
 if ($ListOnly -and $Edit) { throw '列图模式不执行修改。' }
 $src=(Get-Item -LiteralPath $Source).FullName
 if ([IO.Path]::GetExtension($src) -ine '.opju') { throw '请提供 OPJU 工程。' }
@@ -53,35 +59,43 @@ function Close-ProofSession($app) {
 try {
     [IO.File]::Copy($src,$inputCopy)
     if ($Edit) {
-        $o=New-Object -ComObject Origin.Application
+        $o=New-OriginSession
         try {
             if (!$o.Load($inputCopy)) { throw '无法加载工程副本。' }
+            $null=Get-OriginBudget $o $AdditionalWindows
             $null=& $Edit $o
+            $null=Get-OriginBudget $o
             if (!$o.Save((Join-Path $work 'Revised.opju'))) { throw '修订副本保存失败。' }
         } finally { Close-ProofSession $o }
         $inputCopy=Join-Path $work 'Revised.opju'
     }
-    $o=New-Object -ComObject Origin.Application
+    $o=New-OriginSession
     try {
         if (!$o.Load($inputCopy)) { throw '重开工程副本失败。' }
+        $budget=Get-OriginBudget $o
         $pages=@(Read-GraphInventory)
+        foreach ($page in $pages) { $page | Add-Member -NotePropertyName WindowBudget -NotePropertyValue $budget }
         if ($ListOnly) { return $pages }
         $exports=foreach ($page in $pages) {
             $n=$page.Name
             if (!$o.Execute("win -a $n;doc -uw;") -or !$o.Execute('proofactive$="%H";') -or $o.LTStr('proofactive') -cne $n) {
                 throw "导出时激活图页失败 $n"
             }
-            foreach ($ext in ($Format | ForEach-Object {$_.ToLowerInvariant()} | Select-Object -Unique)) {
+            $extensions=@($Format | ForEach-Object {$_.ToLowerInvariant()} | Select-Object -Unique)
+            foreach ($ext in $extensions) {
                 $file=Join-Path $work "$n.$ext"
                 if (!$o.Execute("expGraph type:=$ext path:=""$work"" filename:=$n overwrite:=replace;") -or
                     !(Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -lt 128) { throw "导出失败 $file" }
-                $images=$null
+            }
+            $cleanup=if ($DisableExportGuards) {'Disabled'} else {Invoke-LegendProof $page $extensions}
+            foreach ($ext in $extensions) {
+                $file=Join-Path $work "$n.$ext"
+                $images=$null;$pdfInfo=$null
                 if ($ext -eq 'pdf') {
-                    $bytes=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file))
-                    if (!$bytes.StartsWith('%PDF-')) {throw 'PDF 文件头无效'}
-                    $images=[regex]::Matches($bytes,'/Subtype\s*/Image\b').Count
+                    $pdfInfo=Get-OriginPdfInfo $file
+                    $images=$pdfInfo.ImageCount
                 }
-                [pscustomobject]@{Graph=$n;File="$n.$ext";SHA256=(Get-FileHash -LiteralPath $file).Hash;PdfImageMarkers=$images}
+                [pscustomobject]@{Graph=$n;File="$n.$ext";SHA256=(Get-FileHash -LiteralPath $file).Hash;PdfImageMarkers=$images;Pdf=$pdfInfo;LegendProof=$cleanup}
             }
         }
         if ($Verify) { $null=& $Verify $o }
@@ -95,7 +109,7 @@ try {
     foreach ($entry in $exports) { [IO.File]::Copy((Join-Path $work $entry.File),(Join-Path $out $entry.File)) }
     $result=[pscustomobject]@{
         SourceSHA256=$hash;Project=$delivered;ProjectSHA256=(Get-FileHash -LiteralPath $delivered).Hash
-        Edited=[bool]$Edit;Reopened=$true;CustomCheck=[bool]$Verify;Pages=$pages;Exports=@($exports);OutputDir=$out
+        WindowBudget=$budget;Edited=[bool]$Edit;Reopened=$true;CustomCheck=[bool]$Verify;Pages=$pages;Exports=@($exports);OutputDir=$out
     }
     $result | ConvertTo-Json -Depth 9 | Set-Content -LiteralPath "$out/Proof.json" -Encoding utf8
     $result

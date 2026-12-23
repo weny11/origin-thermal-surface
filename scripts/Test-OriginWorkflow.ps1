@@ -14,6 +14,12 @@ if ($check.Rows -ne 3 -or $check.X -ne 'x' -or ($check.Y -join ',') -ne 'z,y') {
 try { & $xy -Source "$dir/bad.csv" -CheckOnly; throw 'Bad CSV accepted' }
 catch { if ($_.Exception.Message -notlike '*有限数字*') {throw} }
 . "$PSScriptRoot/ThermalData.ps1"
+Assert-OriginBudget 11 1
+Assert-OriginBudget 12 0
+foreach ($used in 11,12,13) {
+    try {Assert-OriginBudget $used (13-$used);throw 'Window overflow accepted'}
+    catch {if ($_.Exception.Message -notlike '学习版*') {throw}}
+}
 New-ThermalPalette "$dir/Custom.pal" @('#003366','#FFFFFF','#882244')
 $pal=[IO.File]::ReadAllBytes("$dir/Custom.pal")
 if (($pal[24..26] -join ',') -ne '0,51,102' -or ($pal[1044..1046] -join ',') -ne '136,34,68') {throw 'Palette endpoints failed'}
@@ -46,6 +52,10 @@ if ($WithOrigin) {
     }
     $second=& "$PSScriptRoot/Export-OriginProject.ps1" -Source $first.Project -Graph Figure -OutputDir "$dir/edit" -Edit $edit -Verify $verify
     if ($first.ProjectSHA256 -ne (Get-FileHash -LiteralPath $first.Project).Hash) {throw 'Source changed'}
+    foreach ($report in $first,$second) {
+        if ($report.WindowBudget.Used -ne 2 -or $report.WindowBudget.Remaining -ne 10) {throw 'XY window count mismatch'}
+        if (!($report.Exports | Where-Object {$_.Pdf.Status -eq 'NoImagesDetected'})) {throw 'Review XY PDF'}
+    }
     $diff=& $proof -ReferencePath "$($first.OutputDir)/Figure.png" -CandidatePath "$($second.OutputDir)/Figure.png" -OutputDirectory $dir
     if (!$diff.changed) {throw 'No visible change after edit'}
 }

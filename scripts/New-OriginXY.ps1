@@ -9,6 +9,7 @@ param(
     [string]$XTitle,[string]$YTitle,
     [string[]]$Colors=@('#205C86','#C25336','#147D70','#85569B'),
     [scriptblock]$Customize,
+    [ValidateRange(0,12)][int]$AdditionalWindows=0,
     [switch]$CheckOnly
 )
 $ErrorActionPreference='Stop'
@@ -40,9 +41,10 @@ if (Test-Path -LiteralPath $OutputDir) { $OutputDir=Join-Path $OutputDir ('XY-'+
 $root=(New-Item -ItemType Directory -Path $OutputDir).FullName
 $project=Join-Path $root 'Figure.opju'
 $plotCode=@{Line=200;Scatter=201;LineSymbol=202}[$Style]
-$o=New-Object -ComObject Origin.Application
+$o=New-OriginSession
 try {
     if (!$o.NewProject()) {throw '新建 Origin 工程失败。'}
+    $null=Get-OriginBudget $o (2+$AdditionalWindows)
     $book=$o.CreatePage(2,'Data','Origin',2)
     if (!$book -or !$o.PutWorksheet($book,$values,0,0)) { throw '写入原始数据失败。' }
     for ($k=0;$k -lt $columns.Count;$k++) {
@@ -77,6 +79,7 @@ try {
     Invoke-Lab "layer.unit=1;layer.left=17;layer.width=76;layer.top=$([int]$space);layer.height=$([int](80-$space));"
     Invoke-Lab 'legend.left=(page.width-legend.width)/2;legend.top=page.height*0.025;doc -uw;'
     if ($Customize) { $null=& $Customize $o }
+    $null=Get-OriginBudget $o
     if (!$o.Save($project)) {throw '保存 Figure.opju 失败。'}
 } finally {try {$null=$o.Exit()} finally {[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($o)}}
 $verify={

@@ -1,4 +1,5 @@
 # Input and interpolation only. All time/temperature values use invariant decimals.
+. "$PSScriptRoot/OriginSession.ps1"
 function Convert-ThermalNumber($value, $where) {
     $v = 0.0
     if (![double]::TryParse([string]$value,[Globalization.NumberStyles]::Float,
@@ -16,9 +17,10 @@ function Read-ThermalPairs($source, $worksheet, $powers, $work) {
     if ([IO.Path]::GetExtension($source) -eq '.opju') {
         $copy = Join-Path $work 'Input.opju'
         [IO.File]::Copy($source,$copy,$false)
-        $reader = New-Object -ComObject Origin.Application
+        $reader = New-OriginSession
         try {
             if (!$reader.Load($copy)) { throw '无法打开 OPJU 副本' }
+            $null=Get-OriginBudget $reader
             $matrix = $reader.GetWorksheet($worksheet,0,0,-1,-1,0)
             if ($null -eq $matrix -or $matrix.Rank -ne 2 -or $matrix.GetLength(1) -ne 8) {
                 throw "未找到八列数据工作表 $worksheet"

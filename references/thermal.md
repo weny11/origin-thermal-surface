@@ -2,7 +2,9 @@
 
 ## 从实测数据开始
 
-以下是专用脚本的输入约定，不适用于一般 Origin 图。在技能根目录使用 PowerShell 7 和 Origin.Application COM。已在 Windows 中文版 Origin 2024 上验证。矢量输出使用 Python 3 标准库、系统宋体和 Times New Roman，无需安装 Python 包。若能找到 pdftoppm，附带 PDF 渲染预览。先确认两档功率、时间单位、两条温度记录的含义及顺序。默认低功率 60 W、高功率 200 W。序列 1 为孔壁参考温度，序列 2 为 P1、P2 平均温度。若原数据含义不同，先调整映射和图例，不要仅更换文件名。AI 参考图只用来对照视觉效果。
+专用模板在 Windows OriginPro 2027 学习版验证。使用 PowerShell 7 和 Origin.Application COM。独立矢量稿使用 Python 3 标准库、宋体和 Times New Roman，若有 pdftoppm 则附 PDF 预览。默认低功率 60 W、高功率 200 W，序列 1 为孔壁参考温度，序列 2 为 P1、P2 平均温度。先核对实测列含义、顺序和时间单位，必要时同时调整映射和图例。
+
+新工程使用 4 个窗口。Thermal 工作簿含 8 张表，每档功率各有 Raw 原始记录、两张 P…S… 实测曲线表和一张 Grid 显示网格表。两张 Band 矩阵簿提供曲面，Graph1 保留原生图和图例。双击曲线可改样式，编辑对应 XYZ 表可改变该曲线。只改 Raw 表不会联动重算矩阵和网格，更换数据请从输入重新生成。旧版多窗口工程可直接用通用脚本编辑副本，重新生成会丢失未写入脚本的手调样式。
 
 ```powershell
 $source = 'D:\实验数据\温度补偿.opju'
@@ -27,11 +29,12 @@ $source = 'D:\实验数据\温度补偿.opju'
 
 ## 图例移动和编辑
 
-- 希望在一个原生对象里改字、平移和随曲线调色时，指定 `-LegendMode Linked`。在 Surface.opju 中拖动 Legend，双击改文字。保留 `\l(5)` 等四个符号引用，功率和序列文字需手动改。上下放置为两行，左右放置为四行。脚本按实际图例大小检查余量，并在重开副本中试移、改字、恢复。不会写入固定的遮挡线。若当前 Origin 版本自带上划线，查看 Check.json 和校样，排版可选下面的分项编辑模式或独立矢量稿。
+- 默认使用 `-LegendMode Linked`。在 Surface.opju 中拖动整个 Legend，双击编辑文字。保留 `\l(5)` 等四个符号引用，样例会随对应曲线变色，功率和序列文字需手动改。上下放置为两行，左右放置为四行。重开工程后脚本检查位置并试改、恢复文字。
+- 在 Origin 2024 的白底图中，若检测到上划线，脚本会在临时导出副本里取出当前样例，依照实际图例位置重排宋体、Times New Roman 文字及下标，复查后导出 Surface.png 和 Surface.pdf。此 PDF 含 OpenGL 位图。查看 Check.json 的 LegendObject.Export 和 OverbarsRemaining。手改工程后保存并用[通用导出脚本](workflows.md)重新导出。直接从 Origin 复制或导出仍可能出现横线。
 
-- 默认 `-LegendMode Movable`。用 Origin 的指针工具在 Surface.opju 里按住图例内部拖动整张表。三条表线、文字、标记和修正线一起渲染为一个内嵌的高清 BMP 对象，随工程保存，不依赖外部图片。只有图例是位图，三维图和数据仍可编辑。此图例不能取消组合或自动跟随曲线样式变化。
+- 需要旧版整张位图表格时指定 `-LegendMode Movable`。在 Surface.opju 里拖动表格即可整体移动。图例为内嵌 BMP，不能单独改字或跟随曲线变色。
 - 需要逐项修改文字、符号或线条时，用同一目录的 Surface-editable.opju。该副本保留图例与曲线的关联。两个工程之间不会同步。只需逐项编辑版时传入 `-LegendMode Editable`，该模式下 Surface.opju 即逐项编辑版。
-- 本机 Origin 2024 的三维 OpenGL 图即使给所有对象指定同一 GroupID，拖动一个标签时也可能只移动该标签。不要将相同组号作为可拖动的证据。默认流程通过 MovableLegend.ps1 截取经核对的原生图例，替换当前副本的散件，并在删除临时图片后重开检查。Check.json 的 LegendObject 记录对象尺寸、平移测试和九格核验结果。
+- 本机 Origin 2024 的三维 OpenGL 图即使给所有对象指定同一 GroupID，拖动一个标签时也可能只移动该标签。Movable 模式在删除临时图片后重开检查，Check.json 的 LegendObject 记录对象尺寸、平移测试和九格核验结果。
 - 若需更换功率、曲线样式或图例位置并同步出矢量版，调整源数据或脚本参数后生成新目录。手动拖动仅对该 OPJU 有效，另存过的 PNG、PDF、SVG 不会自动更新。
 
 ## 图形和交付核验

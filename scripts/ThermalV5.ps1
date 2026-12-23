@@ -3,10 +3,12 @@ param([Parameter(Mandatory)][string]$OutputDir)
 $ErrorActionPreference='Stop'
 $folder=(New-Item -ItemType Directory -Path $OutputDir -Force).FullName
 if(Test-Path "$folder\ThermalDemo.opju"){throw 'Choose an empty destination'}
-$o=New-Object -ComObject Origin.Application
+. "$PSScriptRoot/OriginSession.ps1"
+$o=New-OriginSession
 $o.Visible=1
 function Run-Lab([string]$line){if(!$o.Execute($line)){Write-Output "Failed $line"}}
 if(!$o.NewProject()){throw 'Origin startup failed'}
+$null=Get-OriginBudget $o 9
 $pal=[IO.File]::ReadAllBytes('F:\Software\origin2024\Palettes\Blue.PAL')
 $ramp=@(@(112,104,211),@(102,168,246),@(111,226,225),@(178,237,177),@(255,235,132),@(255,174,112),@(238,118,96))
 for($i=0;$i -lt 256;$i++){
@@ -132,6 +134,7 @@ for($i=24;$i -lt 1048;$i++){if(($i%4) -ne 3){$pal[$i]=[byte]($pal[$i]*.55+114)}}
 Run-Lab "layer.plot=3;set %C -cpal $folder\Floor.pal;"
 Run-Lab 'label -r legend;layer.x.inc=10;layer.y.inc=0.25;layer.z.inc=50;layer.plot=1;'
 $o.Execute("expGraph type:=png path:=`"$folder`" filename:=ThermalDemo overwrite:=replace;")
+$null=Get-OriginBudget $o
 if(!$o.Save("$folder\ThermalDemo.opju")){throw 'Origin save failed'}
 $o.Exit()
 

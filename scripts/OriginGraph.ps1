@@ -8,7 +8,20 @@ function Write-OriginGraph($type,$basename) {
         throw "Origin 未导出有效文件 $file"
     }
 }
+function Add-ThermalSheet($sheet,$values) {
+    Invoke-Lab 'win -a Thermal;'
+    if (!$datasets.Count) {Invoke-Lab ('wks.name$="'+$sheet+'";')}
+    else { Invoke-Lab "newsheet name:=$sheet cols:=$($values.GetLength(1));" }
+    Invoke-Lab 'string thermalName$=wks.name$;'
+    if ($o.LTStr('thermalName') -cne $sheet -or !$o.PutWorksheet("[Thermal]$sheet",$values,0,0)) {
+        throw "无法写入 Thermal 工作表 $sheet"
+    }
+    $ix=[int]$o.LTVar('page.active')
+    $datasets[$sheet]=if ($ix -eq 1) {'Thermal_C'} else {"Thermal_C@$ix"}
+}
 function Add-TemperaturePlots {
+    $datasets=@{}
+    if ($o.CreatePage(2,'Thermal','Origin',2) -ne 'Thermal') {throw '无法创建温度数据工作簿'}
     foreach ($power in $Powers) {
         $pairs=$groups[$power]
         $n=$pairs.Count
@@ -29,12 +42,10 @@ function Add-TemperaturePlots {
                 $xyz[$i,0]=$pairs[$i][0];$xyz[$i,1]=$j;$xyz[$i,2]=$pairs[$i][$j]
                 $d[$i,0]=$pairs[$i][0];$d[$i,$j]=$pairs[$i][$j];$d[$i,3]=($pairs[$i][1]-$pairs[$i][2])
             }
-            $name=$o.CreatePage(2,"P$($power)S$j",'Origin',2)
-            if (!$o.PutWorksheet($name,$xyz,0,0)){throw '边界写入失败'}
+            Add-ThermalSheet "P$($power)S$j" $xyz
             Invoke-Lab 'wks.col3.type=6;wks.col1.lname$="Time";wks.col2.lname$="Series";wks.col3.lname$="Temperature";'
         }
-        $name=$o.CreatePage(2,"Raw$power",'Origin',2)
-        if (!$o.PutWorksheet($name,$d,0,0)){throw '记录写入失败'}
+        Add-ThermalSheet "Raw$power" $d
         Invoke-Lab ('wks.col1.lname$="Time";wks.col1.unit$="s";wks.col2.lname$="'+$power+' W-1";wks.col3.lname$="'+$power+' W-2";wks.col4.lname$="Difference";')
         Invoke-Lab 'wks.col2.unit$="°C";wks.col3.unit$="°C";wks.col4.unit$="°C";'
     }
@@ -45,12 +56,12 @@ function Add-TemperaturePlots {
         $col=@(foreach ($hex in $SeriesColors) { 'color('+((Convert-OriginRgb $hex) -join ',')+')' })
     }
     foreach($k in 0,1,2,3){
-        $ds='P'+$Powers[[int][math]::Floor($k/2)]+'S'+(1+$k%2)+'_C'
+        $ds=$datasets['P'+$Powers[[int][math]::Floor($k/2)]+'S'+(1+$k%2)]
         Invoke-Lab "layer -i240 $ds;"
         foreach($opt in '-lo 0','-lv 0','-lh 0',("-c "+$col[$k]),("-cl "+$col[$k]),("-k "+@(5,4,1,2)[$k]),'-z 11','-l 1','-w 1700'){Invoke-Lab "set $ds $opt;"}
     }
     foreach($power in $Powers){
-        $a=$o.GetWorksheet("Raw$power",0,0,-1,-1,0)
+        $a=$o.GetWorksheet("[Thermal]Raw$power",0,0,-1,-1,0)
         $n=$a.GetLength(0)
         $points=[Collections.Generic.List[object]]::new()
         foreach($j in 1..5){
@@ -67,9 +78,8 @@ function Add-TemperaturePlots {
         }
         $arr=[double[,]]::new($points.Count,3)
         for($k=0;$k -lt $points.Count;$k++){for($c=0;$c -lt 3;$c++){$arr[$k,$c]=$points[$k][$c]}}
-        $book=$o.CreatePage(2,"Grid$power",'Origin',2)
-        if (!$o.PutWorksheet($book,$arr,0,0)){throw '网格写入失败'}
-        $ds=$book+'_C'
+        Add-ThermalSheet "Grid$power" $arr
+        $ds=$datasets["Grid$power"]
         Invoke-Lab "wks.col3.type=6;win -a Graph1;layer -i240 $ds;"
         foreach($opt in '-lo 0','-lv 0','-lh 0','-c color(105,109,119)','-k 0','-z 0.1','-l 1','-w 680'){Invoke-Lab "set $ds $opt;"}
     }
@@ -99,7 +109,7 @@ function Add-TemperaturePlots {
     if ($Callouts) {
         # In Origin 2024 XYZ scatter, form 7 is custom and index 0 follows the last sample.
         foreach ($p in $Powers) {
-            $ds="P$($p)S2_C"
+            $ds=$datasets["P$($p)S2"]
             $opts=if ($p -eq $Powers[1]) { '-qp 4','-qx -265','-qy 140' } else { '-qp 3','-qx 75','-qy -40' }
             foreach ($opt in (@('-q 1','-qm 7','-qmi 0','-qmie 1',"-qms $p W",'-qa 1','-qf font(Times New Roman)','-qs 21','-qc 1','-qw 1')+$opts)) {
                 Invoke-Lab "set $ds $opt;"

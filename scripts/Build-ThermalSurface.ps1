@@ -7,7 +7,7 @@ param(
     [int[]]$Powers=@(60,200),
     [ValidateSet('Bottom','Top','Left','Right')][string]$LegendPosition='Bottom',
     [ValidateRange(0.85,1.05)][double]$LegendScale=1,
-    [ValidateSet('Movable','Editable','Linked')][string]$LegendMode='Movable',
+    [ValidateSet('Movable','Editable','Linked')][string]$LegendMode='Linked',
     [switch]$Callouts,
     [switch]$CheckOnly,
     [switch]$NativeOnly,
@@ -22,6 +22,7 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot/VerifyGraph.ps1"
 . "$PSScriptRoot/VectorExport.ps1"
 . "$PSScriptRoot/MovableLegend.ps1"
+. "$PSScriptRoot/LegendProof.ps1"
 $nativeName=if ($LegendMode -eq 'Movable') {'Surface-editable'} else {'Surface'}
 $legendInfo=[ordered]@{Mode='Editable';Embedded=$false}
 if ($SeriesColors -and $SeriesColors.Count -ne 4) {throw '请按低功率 1、2 和高功率 1、2 的顺序提供四个曲线色。'}
@@ -72,9 +73,10 @@ try {
     if ($work -match '\s') { $work=(New-Object -ComObject Scripting.FileSystemObject).GetFolder($work).ShortPath }
     if ($work -match '[\s;%"]') { throw '当前 TEMP 不适用于 LabTalk 调色板命令，请指定不含空格和特殊字符的临时路径' }
     New-ThermalPalette "$work\Thermal.pal" $Palette
-    $o=New-Object -ComObject Origin.Application
+    $o=New-OriginSession
     try {
         if (!$o.NewProject()) { throw '新建独立工程失败' }
+        $null=Get-OriginBudget $o 4
         Add-TemperaturePlots
         Write-OriginGraph png Frame
         if ($LegendMode -eq 'Linked') {
@@ -87,22 +89,36 @@ try {
         }
         Write-OriginGraph png Probe
         $bars=@(Get-ExportBars "$work\Probe.png")
-        $guarded=(!$DisableExportGuards -and $bars.Count -gt 0 -and $LegendMode -ne 'Linked')
+        $guarded=(!$DisableExportGuards -and $bars.Count -gt 0 -and $LegendMode -ne 'Linked' -and $o.LTVar('@V') -lt 10.15)
         if ($guarded) { Set-ExportGuards $bars }
+        $before=Get-OriginBudget $o
+        if ($before.Used -ne 4) {throw "三维工程应有 4 个窗口，检测到 $($before.Used)"}
         if (!$o.Save("$work\$nativeName.opju")) { throw '工程保存失败' }
     } finally {
         $null=$o.Exit()
         [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($o)
     }
-    $o=New-Object -ComObject Origin.Application
+    $o=New-OriginSession
     try {
         if (!$o.Load("$work\$nativeName.opju")) { throw '工程重开失败' }
+        $budget=Get-OriginBudget $o
+        if ($budget.Used -ne 4) {throw '重开后窗口数量发生变化'}
         Test-ReopenedGraph
         if ($LegendMode -eq 'Linked') { Test-LinkedKey $legendInfo }
         if ($LegendMode -eq 'Movable') {
             Write-OriginGraph png Editable
             [IO.File]::Move("$work/Editable.png","$work/Surface-editable.png")
         } else { Write-OriginGraph png Surface }
+        if ($LegendMode -eq 'Linked') {
+            Write-OriginGraph pdf Surface
+            $legendInfo.Export='Native'
+            if (!$DisableExportGuards) {
+                $pageInfo=@{Name='Surface';Layers=@(@{Objects=@('Legend')})}
+                $legendInfo.Export=Invoke-LegendProof $pageInfo @('png','pdf')
+                $guarded=$legendInfo.Export -like 'GL:*'
+            }
+            $legendInfo.Pdf=Get-OriginPdfInfo "$work\Surface.pdf"
+        }
         $remaining=@(Get-ExportBars "$work\$nativeName.png")
         if ($LegendMode -eq 'Movable') {
             $legendInfo=New-MovableLegend
@@ -115,9 +131,10 @@ try {
     if ($LegendMode -eq 'Movable') {
         # Removing the private scratch image first proves that the project is self-contained.
         Remove-Item -LiteralPath "$work/Key.png"
-        $o=New-Object -ComObject Origin.Application
+        $o=New-OriginSession
         try {
             if (!$o.Load("$work\Surface.opju")) { throw '整图例工程重开失败' }
+            $budget=Get-OriginBudget $o
             Write-OriginGraph png Surface
             Test-MovableLegend $legendInfo
             Test-KeyRender
@@ -132,12 +149,14 @@ try {
     $vector=if (!$NativeOnly) { Write-SurfaceVector }
     $report=[ordered]@{SourceSHA256=$sourceHash;Measurements=$stats;Axes=$axes;Labels=$labels;GridDisplayOffset_C=$lift
         Legend=$layout;LegendObject=$legendInfo;LegendGapCheck=$gap;ScreenAligned=$true;EndpointLabels=[bool]$Callouts
+        WindowBudget=$budget;DataBook='Thermal';Sheets=8
         Vector=$vector;PaletteStops=$Palette;SeriesColors=$SeriesColors
         OverbarsDetected=@($bars | ForEach-Object Name);GuardsEnabled=$guarded
         OverbarsRemaining=@($remaining | ForEach-Object Name);Reopened=$true;Checked='Raw, XYZ, matrix boundaries, axes, label text'}
     $report | ConvertTo-Json -Depth 6 | Set-Content "$work\Check.json" -Encoding utf8
     $destination=(New-Item -ItemType Directory -Path $OutputDir).FullName
     $files=@('Surface.opju','Surface.png','Thermal.pal','Check.json')
+    if ($LegendMode -eq 'Linked') { $files+='Surface.pdf' }
     if ($LegendMode -eq 'Movable') { $files+=@('Surface-editable.opju','Surface-editable.png') }
     if ($vector) {
         $files+=@('Surface-vector.pdf','Surface-vector.svg')
@@ -152,6 +171,11 @@ try {
     foreach ($file in 'Input.opju','Thermal.pal','Surface.opju','Surface.png','Surface-vector.pdf','Surface-vector.svg','Surface-vector.png','glyphs.json','scene.json','Editable.png','Key.png','Surface-editable.opju','Surface-editable.png','Frame.png','Probe.png','Check.json') {
         $path=Join-Path $work $file
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force -ErrorAction Continue }
+    }
+    foreach ($f in Get-ChildItem -LiteralPath $work -File) {
+        if ($f.Name -match '^(?:Surface\.pdf|Key[a-f0-9]{10}(?:After|Bg)?\.(?:png|pdf))$') {
+            Remove-Item -LiteralPath $f.FullName -ErrorAction Continue
+        }
     }
     if (!(Get-ChildItem -LiteralPath $work -Force)) { [IO.Directory]::Delete($work) }
 }

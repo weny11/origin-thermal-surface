@@ -65,7 +65,13 @@ function Test-LegendSpace($path,$rect) {
     } finally { $im.Dispose() }
 }
 function Test-ReopenedGraph {
+    Invoke-Lab 'win -a Thermal;'
+    if ($o.LTVar('page.nlayers') -ne 8) {throw 'Thermal 应含 8 张工作表'}
     Invoke-Lab 'win -a Graph1;'
+    $plots=@(foreach ($plot in $o.FindGraphLayer('[Graph1]1').DataPlots) {$plot.Name})
+    $expectedPlots=@("Band$($Powers[0])","Band$($Powers[1])",'Thermal_C','Thermal_C@2','Thermal_C@4','Thermal_C@5','Thermal_C@7','Thermal_C@8')
+    if (($plots -join '|') -ne ($expectedPlots -join '|')) {throw "曲面、测量线或网格引用异常 $plots"}
+    $legendInfo.PlotSources=$plots
     $theme=$o.FindGraphLayer('[Graph1]1').Theme
     if ($theme.Children.Item('Axis').Children.Item('RotateLabels').Value(0) -ne 1) { throw '坐标文字未保持正对屏幕' }
     $expected=@{'xb.rotate'=0;'yl.rotate'=0;'zf.rotate'=90;'layer.x.label.offsetH'=90;'layer.z.label.offsetH'=115;
@@ -88,10 +94,12 @@ function Test-ReopenedGraph {
         $pairs=$groups[$power]
         $grid=$grids[$power]
         $m=$o.GetMatrix("Band$power")
-        $raw=$o.GetWorksheet("Raw$power",0,0,-1,-1,0)
+        $raw=$o.GetWorksheet("[Thermal]Raw$power",0,0,-1,-1,0)
+        $mesh=$o.GetWorksheet("[Thermal]Grid$power",0,0,-1,-1,0)
+        if ($mesh.GetLength(0) -ne 7*$pairs.Count) {throw '网格行数异常'}
         if ($m.GetLength(0) -ne 7 -or $m.GetLength(1) -ne $grid.Matrix.GetLength(1)) { throw '矩阵大小不符' }
         foreach ($j in 1,2) {
-            $a=$o.GetWorksheet("P$($power)S$j",0,0,-1,-1,0)
+            $a=$o.GetWorksheet("[Thermal]P$($power)S$j",0,0,-1,-1,0)
             if ($a.GetLength(0) -ne $pairs.Count) { throw "记录数不符：$power W" }
             for ($i=1;$i -le $pairs.Count;$i++) {
                 $r=$pairs[$i-1]

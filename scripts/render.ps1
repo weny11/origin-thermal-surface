@@ -3,10 +3,12 @@ param([Parameter(Mandatory)][string]$OutputDir)
 $ErrorActionPreference='Stop'
 $folder=(New-Item -ItemType Directory -Path $OutputDir -Force).FullName
 if(Test-Path "$folder\ThermalDemo.opju"){throw 'Choose an empty destination'}
-$o=New-Object -ComObject Origin.Application
+. "$PSScriptRoot/OriginSession.ps1"
+$o=New-OriginSession
 $o.Visible=1
 function Run-Lab([string]$line){if(!$o.Execute($line)){Write-Output "Failed $line"}}
 if(!$o.NewProject()){throw 'Origin startup failed'}
+$null=Get-OriginBudget $o 7
 foreach($power in 60,200){
  $end=if($power -eq 60){87}else{23}
  $tau=if($power -eq 60){42}else{6.5}
@@ -70,5 +72,6 @@ Run-Lab 'wks.col3.type=6;win -a Graph1;layer -i240 TargetGrid_C;'
 foreach($opt in '-lo 0','-lv 0','-lh 0','-c 20','-k 0','-z 0','-l 1','-w 350','-d 2'){Run-Lab "set TargetGrid_C $opt;"}
 Run-Lab 'label -r legend;doc -uw;'
 $o.Execute("expGraph type:=png path:=`"$folder`" filename:=ThermalDemo overwrite:=replace;")
+$null=Get-OriginBudget $o
 if(!$o.Save("$folder\ThermalDemo.opju")){throw 'Origin save failed'}
 $o.Exit()

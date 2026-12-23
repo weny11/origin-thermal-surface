@@ -6,6 +6,7 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot/VerifyGraph.ps1"
 . "$PSScriptRoot/VectorExport.ps1"
 . "$PSScriptRoot/MovableLegend.ps1"
+. "$PSScriptRoot/LegendProof.ps1"
 Add-Type -AssemblyName System.Drawing
 $work=(New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('LayoutTest'+[guid]::NewGuid().ToString('N')))).FullName
 try {
@@ -74,8 +75,30 @@ try {
     }
     foreach ($tone in $SeriesColors) {if (!$svg.Contains($tone)) {throw "矢量稿遗漏曲线色 $tone"}}
     'PASS: linked legend, custom series colors and physical SVG width'
+    # A colored sample and a separate text decoration deliberately touch at the edges.
+    $key=@{Text='\l(5) 200 W  P\-(1) \f:宋体(温度)';Left=120;Top=100;Width=1320;Height=180
+        PageW=1800;PageH=600;Size=16;Color=[Drawing.Color]::Black}
+    $test=[Drawing.Bitmap]::new(900,300)
+    $g=[Drawing.Graphics]::FromImage($test)
+    try {
+        $g.Clear([Drawing.Color]::White)
+        $g.FillRectangle([Drawing.Brushes]::Purple,60,84,160,11)
+        $g.FillRectangle([Drawing.Brushes]::Purple,137,55,6,52)
+        $g.FillRectangle([Drawing.Brushes]::Black,210,53,395,5)
+        $geo=Get-KeyGeometry $test $key
+        if ($geo.Bars -ne 1 -or $geo.Cells.Count -ne 1) {throw '图例行识别失败'}
+        Write-KeyTile $test $geo $key "$work/check-key.png"
+        $tile=[Drawing.Bitmap]::new("$work/check-key.png")
+        try {
+            if ($tile.GetPixel(160,15).G -gt 30 -or $tile.GetPixel(307,10).G -lt 245 -or
+                $tile.GetPixel(75,78).R -ne 128) {throw '标记顶点、横线残留或颜色异常'}
+        } finally {$tile.Dispose()}
+        $g.FillRectangle([Drawing.Brushes]::White,210,53,395,5)
+        if ((Get-KeyGeometry $test $key).Bars) {throw '干净图例误报'}
+    } finally {$g.Dispose();$test.Dispose()}
+    'PASS: live legend marker tip, sample color, no overbar or false positive'
 } finally {
-    foreach ($name in 'Surface-editable.png','Surface.png','empty.png','collision.png','Thermal.pal','glyphs.json','scene.json','Surface-vector.pdf','Surface-vector.svg','Surface-vector.png') {
+    foreach ($name in 'Surface-editable.png','Surface.png','empty.png','collision.png','Thermal.pal','glyphs.json','scene.json','Surface-vector.pdf','Surface-vector.svg','Surface-vector.png','check-key.png') {
         $path=Join-Path $work $name
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }
     }
